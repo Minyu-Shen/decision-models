@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>管道选线逐段比较 · 动态规划</title>
+<style>
+  :root{color-scheme:light;--ink:#17283c;--navy:#153963;--blue:#284d96;--brown:#a24d16;--green:#086c59;--muted:#516478;--line:#cfdae5;--wash:#f3f6f9;--sans:"PingFang SC","Microsoft YaHei",system-ui,sans-serif}
+  *{box-sizing:border-box} [hidden]{display:none!important}
+  body{margin:0;background:#f0f3f6;color:var(--ink);font:16px/1.6 var(--sans)}
+  main{max-width:1120px;margin:24px auto;padding:24px clamp(16px,3.7vw,44px) 30px;background:white;border-top:6px solid var(--navy)}
+  header p,h1,h2,h3,p{margin:0} .course{font-size:.88rem;color:var(--muted)}
+  h1{margin:4px 0 6px;color:var(--navy);font-size:clamp(1.55rem,3.6vw,2.15rem);line-height:1.35}
+  h2{font-size:1.03rem;color:var(--navy)} .question{line-height:1.6}
+  .modes,.controls,.choices,.trial-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+  button{font:inherit;font-size:.91rem;color:var(--navy);background:white;border:1px solid #aabbd0;border-radius:5px;min-height:39px;padding:5px 13px;cursor:pointer;line-height:1.5}
+  button:focus-visible{outline:3px solid #bd8d24;outline-offset:2px} button:hover:enabled{background:#edf3fb}
+  button:disabled{opacity:.43;cursor:default} .modes{margin:15px 0 16px}
+  .modes [aria-pressed="true"],button.primary{background:var(--navy);color:#fff;border-color:var(--navy)}
+  .modes [aria-pressed="true"]:hover:enabled,button.primary:hover:enabled{background:#234f85}
+  .workspace{display:grid;grid-template-columns:minmax(0,1fr) minmax(214px,25%);gap:22px;border-block:1px solid var(--line);padding:17px 0}
+  .graph-head{display:flex;align-items:baseline;justify-content:space-between;gap:6px}
+  .stage{color:var(--muted);font-size:.9rem;font-variant-numeric:tabular-nums}.chart{display:block;width:100%;height:auto;margin:9px 0 2px}
+  .node-txt,.edge-label,.region{dominant-baseline:central;text-anchor:middle}
+  .node-txt,.edge-label{font-variant-numeric:tabular-nums}
+  .edge-label{paint-order:stroke;stroke:#fff;stroke-width:5px;stroke-linejoin:round}
+  .region{fill:#425970;font-weight:610}.selectable{cursor:pointer}.selectable:hover circle{stroke-width:3.6}
+  .new-edge{stroke-dasharray:1;animation:trace .55s ease-out both}
+  @keyframes trace{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
+  .controls{margin-top:12px} .graph-note{color:var(--muted);font-size:.85rem;margin-top:7px}
+  .side{padding-left:18px;border-left:1px solid var(--line)}.result{margin-top:12px;padding-top:8px;border-top:1px solid var(--line)}
+  .result-head{display:flex;align-items:baseline;justify-content:space-between;gap:5px;font-weight:650}
+  .amount{font-size:1.8rem;font-variant-numeric:tabular-nums;line-height:1.25}
+  .blue{color:var(--blue)}.brown{color:var(--brown)}.green{color:var(--green)}
+  .route,.sum{font-size:.94rem;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+  .sum{color:var(--muted);font-size:.87rem}.choices{margin:6px 0 12px}
+  .choices button{border-color:var(--green);color:var(--green);font-weight:600}
+  .trial-actions{gap:6px}.trial-actions button{font-size:.84rem;padding:4px 8px}
+  .feedback{margin-top:15px;padding:10px 13px;background:#eef3f8;border-left:3px solid var(--navy);min-height:3rem}
+  .choice-head{margin-top:12px;font-size:.91rem}
+  .reading-return{margin-top:10px;color:var(--muted);font-size:.91rem}
+  @media(max-width:800px){main{margin:0 auto}.workspace{grid-template-columns:1fr;gap:12px}.side{border-left:0;border-top:1px solid var(--line);padding:10px 0 0}
+    #compare-output{display:grid;grid-template-columns:1fr 1fr;gap:0 15px}#compare-output h2{grid-column:1/-1}.result{margin-top:4px;border-top:0}
+    #trial-output .result{max-width:380px}}
+  @media(max-width:520px){main{padding:14px 12px 22px}body{font-size:15px}.modes{margin:12px 0}.workspace{padding:11px 0}.controls button{padding:4px 10px}
+    .chart{margin:5px 0 0}.graph-note{font-size:.8rem}.amount{font-size:1.45rem}.feedback{margin-top:10px}}
+  @media(prefers-reduced-motion:reduce){.new-edge{animation:none}}
+</style>
+</head>
+<body><main>
+<header>
+  <p class="course">管理决策模型与方法　/　动态规划 · 导读第 5 页</p>
+  <h1>管道怎样从甘肃铺到北京？</h1>
+  <p class="question">如果第一段少铺一些，走完全程也会更短吗？</p>
+</header>
+<div class="modes" role="group" aria-label="选择演示方式">
+  <button id="compare-mode" type="button" aria-pressed="true">比较课件中的两条路线</button>
+  <button id="trial-mode" type="button" aria-pressed="false">自己选下一站</button>
+</div>
+<div class="workspace">
+  <div>
+    <div class="graph-head"><h2>候选管道线路</h2><span class="stage" id="stage"></span></div>
+    <svg id="graph" class="chart" role="img" aria-labelledby="graph-title graph-desc" viewBox="0 0 740 302">
+      <title id="graph-title">甘肃至北京的候选管道线路</title>
+      <desc id="graph-desc">从 1 号接点出发，依次经过陕西、山西、河北，到北京 10 号接点。数字表示每一段的长度。</desc>
+      <defs id="markers"></defs><g id="drawing"></g>
+    </svg>
+    <p class="graph-note" id="graph-note"></p>
+    <div class="controls" id="compare-controls">
+      <button type="button" id="back">上一步</button><button type="button" id="next" class="primary">下一步</button>
+      <button type="button" id="play">自动播放</button>
+    </div>
+  </div>
+  <aside class="side">
+    <div id="compare-output"><h2>累计路长</h2>
+      <div class="result"><div class="result-head blue"><span>方案一 · 蓝线</span><strong id="a-total" class="amount"></strong></div>
+        <p id="a-route" class="route"></p><p id="a-sum" class="sum"></p></div>
+      <div class="result"><div class="result-head brown"><span>方案二 · 棕线</span><strong id="b-total" class="amount"></strong></div>
+        <p id="b-route" class="route"></p><p id="b-sum" class="sum"></p></div>
+    </div>
+    <div id="trial-output" hidden><h2>我的路线</h2>
+      <div class="result"><div class="result-head green"><span>累计路长</span><strong id="t-total" class="amount"></strong></div>
+        <p id="t-route" class="route"></p><p id="t-sum" class="sum"></p></div>
+      <p id="choice-head" class="choice-head"></p><div class="choices" id="choices"></div>
+      <div class="trial-actions"><button type="button" id="undo">退回一站</button><button type="button" id="reset">回到起点</button>
+        <button type="button" id="from-five">从 5 号比较后半程</button></div>
+    </div>
+  </aside>
+</div>
+<p class="feedback" id="feedback" role="status" aria-live="polite"></p>
+<p class="reading-return">试走后，回到学堂「导读」的课件第 6 页，判断这个管道模型属于哪一类。</p>
+<noscript>请启用浏览器的 JavaScript 运行逐段演示。原图与两套铺设方案见导读课件第 5 页。</noscript>
+</main>
+<script>
+"use strict";
+// 点位、弧长及标签位置沿用导读第 5 页的 TikZ 管道图。每条边均从左向右。
+const points = [[1,0,0],[2,29,16],[3,29,0],[4,29,-16],[5,65,19],[6,65,0],[7,65,-19],[8,101,11],[9,101,-11],[10,128,0]];
+// 起点、终点、长度、标签所在比例、标签相对连线的纵向偏移（上为负）。
+const edges = [
+  [1,2,4,.52,-1],[1,3,2,.50,-1],[1,4,3,.52,1],
+  [2,5,10,.45,-1],[2,6,9,.31,-1],[3,5,6,.79,-1],[3,6,7,.50,-1],[3,7,7,.69,-1],
+  [4,6,3,.33,1],[4,7,8,.47,1],[5,8,5,.50,-1],[5,9,8,.25,-1],
+  [6,8,9,.73,-1],[6,9,6,.32,1],[7,8,1,.81,1],[7,9,6,.49,1],[8,10,8,.50,-1],[9,10,4,.50,1]
+];
+const examples = [[1,3,5,8,10],[1,4,6,9,10]];
+const regions = [[1,"甘肃"],[3,"陕西"],[6,"山西"],[8,"河北"],[10,"北京"]];
+const colors = {base:"#9aa8b7",blue:"#284d96",brown:"#a24d16",green:"#086c59",choice:"#59877c"};
+const byId = id => document.getElementById(id);
+const key = (a,b) => a + "-" + b;
+const weights = new Map(edges.map(([a,b,w]) => [key(a,b),w]));
+const small = window.matchMedia("(max-width:520px)");
+let mode = "compare", step = 0, trail = [1], timer = null;
+
+function lengths(path) {
+  return path.slice(1).map((to,i) => weights.get(key(path[i],to)));
+}
+function total(path) {
+  return lengths(path).reduce((sum,n) => sum+n,0);
+}
+function outgoing(node) {
+  return edges.filter(edge => edge[0] === node);
+}
+function showLength(prefix,path) {
+  const numbers = lengths(path);
+  byId(prefix+"-total").textContent = total(path);
+  byId(prefix+"-route").textContent = path.length === 1 ? "起点 1" : path.join(" → ");
+  byId(prefix+"-sum").textContent = numbers.length ? numbers.join(" + ") + " = " + total(path) : "尚未铺设";
+}
+function stopPlayback() {
+  if (timer !== null) window.clearInterval(timer);
+  timer = null;
+}
+function drawGraph(paths,animated) {
+  const mobile = small.matches;
+  const width = mobile ? 390 : 740, height = mobile ? 241 : 302;
+  const margin = mobile ? 22 : 32, center = mobile ? 105 : 126;
+  const r = mobile ? 11.6 : 15, labelOffset = mobile ? 8 : 10;
+  const coords = new Map(points.map(([id,x,y]) => [id,[margin+x*(width-2*margin)/128,center-y*(mobile?4.05:5.1)]]));
+  const nextIds = mode === "trial" ? outgoing(trail.at(-1)).map(e=>e[1]) : [];
+  const active = new Map(), nodeColors = new Map();
+  for (const [path,color] of paths) {
+    path.forEach((node,i) => {
+      nodeColors.set(node,nodeColors.has(node) ? "shared" : color);
+      if (i) active.set(key(path[i-1],node),color);
+    });
+  }
+  const bases=[],overlays=[],labels=[],nodes=[];
+  for (const [from,to,w,at,offset] of edges) {
+    const [x1,y1]=coords.get(from),[x2,y2]=coords.get(to);
+    const dx=x2-x1,dy=y2-y1,len=Math.hypot(dx,dy);
+    const inset=r+2.5, tail=r+(mobile?4:5);
+    const d="M "+(x1+inset*dx/len)+" "+(y1+inset*dy/len)+" L "+(x2-tail*dx/len)+" "+(y2-tail*dy/len);
+    const edgeKey=key(from,to), selected=active.get(edgeKey);
+    const candidate=mode==="trial" && from===trail.at(-1);
+    const tint=selected || (candidate?"choice":"base");
+    bases.push('<path d="'+d+'" fill="none" stroke="'+colors.base+'" stroke-width="1.3" marker-end="url(#head-base)"/>');
+    if (selected || candidate) {
+      const motion=animated.has(edgeKey) ? ' class="new-edge" pathLength="1"' : '';
+      overlays.push('<path d="'+d+'" fill="none" stroke="'+colors[tint]+'" stroke-width="'+(selected?3.4:1.75)+'" marker-end="url(#head-'+tint+')"'+motion+'/>');
+    }
+    labels.push('<text class="edge-label" x="'+(x1+at*dx)+'" y="'+(y1+at*dy+offset*labelOffset)+'" font-size="'+(mobile?14:17)+'" font-weight="'+(selected?720:500)+'" fill="'+(selected?colors[tint]:"#394955")+'">'+w+'</text>');
+  }
+  for (const [id] of points) {
+    const [x,y]=coords.get(id), color=nodeColors.get(id);
+    const enabled=nextIds.includes(id);
+    const stroke=enabled?colors.green:(colors[color] || "#344f70");
+    const fill=color==="blue"?"#eaf0fb":color==="brown"?"#fcf0e7":color==="green"?"#e5f4ef":"#fff";
+    nodes.push('<g transform="translate('+x+' '+y+')" data-node="'+id+'" class="'+(enabled?'selectable':'')+'"><circle r="'+r+'" fill="'+fill+'" stroke="'+stroke+'" stroke-width="'+(enabled||color?2.6:1.4)+'"/><text class="node-txt" fill="#162d48" font-size="'+(mobile?14:18)+'" font-weight="650">'+id+'</text></g>');
+  }
+  const names=regions.map(([id,name])=>'<text class="region" x="'+coords.get(id)[0]+'" y="'+(height-15)+'" font-size="'+(mobile?14:17)+'">'+name+'</text>');
+  byId("graph").setAttribute("viewBox","0 0 "+width+" "+height);
+  byId("drawing").innerHTML=[...bases,...overlays,...labels,...nodes,...names].join("");
+}
+function render(animated=new Set()) {
+  const compare=mode==="compare";
+  const paths=compare ? [[examples[0].slice(0,step+1),"blue"],[examples[1].slice(0,step+1),"brown"]] : [[trail,"green"]];
+  const count=compare?step:trail.length-1;
+  byId("stage").textContent=count===0?"起点 · 甘肃":"已铺 "+count+" / 4 段";
+  byId("compare-mode").setAttribute("aria-pressed",String(compare));
+  byId("trial-mode").setAttribute("aria-pressed",String(!compare));
+  byId("compare-controls").hidden=byId("compare-output").hidden=!compare;
+  byId("trial-output").hidden=compare;
+  byId("graph-note").textContent=compare?"箭头旁是本段长度。点「下一步」，同时追踪两套方案。":"绿色边通向当前可选的下一站。点图中的接点或使用接点按钮选线。";
+  drawGraph(paths,animated);
+  if (compare) {
+    showLength("a",paths[0][0]);showLength("b",paths[1][0]);
+    byId("back").disabled=step===0; byId("next").disabled=step===4;
+    byId("play").textContent=timer!==null?"暂停":step===4?"重新播放":"自动播放";
+    byId("feedback").textContent=[
+      "先看从 1 号出发的第一段。沿蓝线到 3 号，沿棕线到 4 号，哪一段更短？",
+      "第一段蓝线长 2，棕线长 3。两条路线现在位于不同接点，后面能走的路也发生了变化。",
+      "到山西时，蓝线累计 2 + 6 = 8，棕线累计 3 + 3 = 6。累计路长的次序已经反转。",
+      "到河北时，蓝线累计 13，棕线累计 12。还要把各自最后一段计入全程。",
+      "走到北京，蓝线长 21，棕线长 16。这两套方案相差 5。要判断全网最短，还需考虑其余可行路线。"
+    ][step];
+  } else {
+    showLength("t",trail);
+    const current=trail.at(-1), opts=outgoing(current);
+    byId("choice-head").textContent=opts.length?"从 "+current+" 号可直接到":"已到北京";
+    byId("choices").replaceChildren(...opts.map(([,to,w])=>{
+      const b=document.createElement("button");b.type="button";b.dataset.to=to;
+      b.textContent=to+" 号（段长 "+w+"）";return b;
+    }));
+    byId("undo").disabled=byId("reset").disabled=trail.length===1;
+    if(current===10){
+      let msg="你走了 "+trail.join(" → ")+"，四段合计 "+total(trail)+"。";
+      if(trail[2]===5) {
+        const rest=lengths(trail).slice(2);
+        msg+="从 5 号起这两段是 "+rest.join(" + ")+" = "+(rest[0]+rest[1])+"。可退回到 5 号，比较另一个后半程。";
+      } else { msg+="可退回到分岔处改选，或从 5 号试走两条不同的后半程。"; }
+      byId("feedback").textContent=msg;
+    } else if(current===5) {
+      byId("feedback").textContent="现在都从 5 号出发。到 8 号要走 5，到 9 号要走 8。哪一个选择到北京的剩余路程更短？";
+    } else {
+      byId("feedback").textContent="当前位置是 "+current+" 号。选择一段可行管道，观察累计路长和下一步可选的接点。";
+    }
+  }
+}
+function setStep(n,animate=false) {
+  if(n<0||n>4)return;
+  step=n;
+  if(n===4)stopPlayback();
+  const added=animate && n>0 ? examples.map(path=>key(path[n-1],path[n])) : [];
+  render(new Set(added));
+}
+function setMode(value) {stopPlayback();mode=value;render();}
+function pick(to) {
+  const from=trail.at(-1);
+  if(mode!=="trial" || !weights.has(key(from,to)))return;
+  trail.push(to);render(new Set([key(from,to)]));
+}
+byId("markers").innerHTML=Object.entries(colors).map(([id,c])=>
+  '<marker id="head-'+id+'" viewBox="0 0 8 8" refX="7" refY="4" markerUnits="userSpaceOnUse" markerWidth="7.5" markerHeight="7.5" orient="auto"><path fill="'+c+'" d="M0,0 L8,4 L0,8 Z"/></marker>').join("");
+byId("compare-mode").onclick=()=>setMode("compare");
+byId("trial-mode").onclick=()=>setMode("trial");
+byId("back").onclick=()=>{stopPlayback();setStep(step-1);};
+byId("next").onclick=()=>{stopPlayback();setStep(step+1,true);};
+byId("play").onclick=()=>{
+  if(timer!==null){stopPlayback();render();return;}
+  if(step===4)step=0;
+  timer=window.setInterval(()=>setStep(step+1,true),1650);render();
+};
+byId("undo").onclick=()=>{if(trail.length>1)trail.pop();render();};
+byId("reset").onclick=()=>{trail=[1];render();};
+byId("from-five").onclick=()=>{trail=[1,3,5];render();};
+byId("choices").onclick=event=>{const b=event.target.closest("button[data-to]");if(b)pick(Number(b.dataset.to));};
+byId("graph").onclick=event=>{const g=event.target.closest("[data-node]");if(g)pick(Number(g.dataset.node));};
+small.addEventListener("change",()=>render());
+document.addEventListener("visibilitychange",()=>{if(document.hidden && timer!==null){stopPlayback();render();}});
+render();
+</script></body></html>
